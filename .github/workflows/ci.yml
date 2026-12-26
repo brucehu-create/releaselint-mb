@@ -1,0 +1,64 @@
+name: ReleaseLint MB checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Install MoonBit from pinned archives
+        shell: bash
+        env:
+          # The distribution URL encodes the plus sign in 1.0.0-rc3+59b6157b9.
+          VERSION: '1.0.0-rc3%2B59b6157b9'
+          # Published at binaries/<version>/moonbit-linux-x86_64.tar.gz.sha256.
+          SDK_SHA256: '578dae6dfa7abb5d2a3e7c5072457daeacfeb0ae025623a987a576d43cc10e74'
+          # Calculated from the matching core archive at the official URL below.
+          CORE_SHA256: '29b5deb23d0deee17dfac59f71a68e74df41d5c6fc3a94a8029a50404c88c5e8'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          base=https://cli.moonbitlang.com
+          sdk="$RUNNER_TEMP/moonbit"
+          curl --location --proto-redir '=https' --fail --silent --show-error --retry 3 --output sdk.tar.gz \
+            "$base/binaries/$VERSION/moonbit-linux-x86_64.tar.gz"
+          curl --location --proto-redir '=https' --fail --silent --show-error --retry 3 --output core.tar.gz \
+            "$base/cores/core-$VERSION.tar.gz"
+          printf '%s  sdk.tar.gz\n%s  core.tar.gz\n' "$SDK_SHA256" "$CORE_SHA256" > checksums
+          sha256sum --check --strict checksums
+          mkdir -p "$sdk/lib"
+          tar -xzf sdk.tar.gz -C "$sdk"
+          tar -xzf core.tar.gz -C "$sdk/lib"
+          chmod +x "$sdk"/bin/* "$sdk/bin/internal/tcc"
+          ln -sfn moon "$sdk/bin/moonx"
+          export MOON_HOME="$sdk" MOON_TOOLCHAIN_ROOT="$sdk" PATH="$sdk/bin:$PATH"
+          printf 'MOON_HOME=%s\nMOON_TOOLCHAIN_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+          moon version --all
+          moon -C "$sdk/lib/core" bundle --warn-list -a --target wasm-gc,js --frozen -j 2
+
+      - name: Test the MoonBit core
+        run: moon test --target wasm-gc --wasm-policy sandbox.json --frozen -j 2
+
+      - name: Build the JavaScript target
+        run: moon build --target js --release --frozen -j 2
+
+      - name: Test the CLI
+        run: node --test test/cli.test.mjs

@@ -1,8 +1,8 @@
 # ReleaseLint MB 设计与验收 / Design and acceptance
 
-本文定义待实现的行为。下表列出预期结果，尚未运行测试。
+本文记录第一阶段约定的行为。命令行测试直接读取第 4 节表格中的输入，逐条核对行号、诊断类型与关联行。
 
-This document specifies intended behavior. The examples below are acceptance targets and have not yet been run.
+The CLI tests read the original acceptance examples in section 4 and check each diagnostic code, source line and related line.
 
 ## 1. 输入边界 / Input boundary
 
@@ -14,7 +14,7 @@ Each decoded line represents one relative file path. Strip the LF or CRLF termin
 
 ## 2. MoonBit 核心 / MoonBit core
 
-| 检查 / Check | 计划行为 / Planned behavior |
+| 检查 / Check | 行为 / Behavior |
 |---|---|
 | 路径结构 / Structure | 按 `/` 和 `\` 切分。标出根路径、盘符路径、UNC 路径、空分段、`.` 和 `..` 分段。不会自动消解上级路径。 / Split on either separator. Flag rooted, drive-qualified or UNC paths, empty components and dot segments. Never resolve parent references. |
 | 分段名称 / Names | 逐段检查尾部的 ASCII 空格或点、控制字符及 Windows 文件名不允许的符号，如 `?`、`*`、`:`。 / Check each component for trailing ASCII spaces or dots, control characters and disallowed Windows filename characters. |
@@ -23,15 +23,15 @@ Each decoded line represents one relative file path. Strip the LF or CRLF termin
 | 同名 / Identity | 原文相同归为重复。不同原文对应同一比较键时，报告归一化同名。 / Distinguish exact duplicates from distinct spellings that share a key. |
 | 文件与目录 / File and directory | 一个完整文件键是另一条记录的严格分段前缀时报告冲突。先列子文件或先列父文件都应检出。 / Detect proper component prefixes in either order. A shared string prefix alone is insufficient. |
 
-计划先收集记录和单行问题，再按完整键及其分段前缀查找相关行。绝对路径或遍历分段不会被悄悄改写成合法相对路径。若同时存在段尾问题与同名冲突，报告应能呈现两种原因。
+逐行记录路径和单行问题，按完整比较键建立分段前缀树。全部记录建索引后，逐个检查每条路径的严格父目录。绝对路径或遍历分段不会被悄悄改写成合法相对路径。若同时存在段尾问题与同名冲突，报告应能呈现两种原因。
 
 Collect the records and local diagnostics before looking up complete keys and their component prefixes. Keep both the naming warning and a resulting collision visible. A suggestion can propose a new spelling or ask the maintainer to correct the manifest. It must never trigger a filesystem write.
 
 ## 3. 报告与进程状态 / Output and exit status
 
-Node.js 将仅读取标准输入、选择文本或 JSON 序列化、写标准输出并设置退出状态。规则判断留在 MoonBit。报告应包含原始路径、行号、问题原因和可操作的建议。涉及多条记录时应列出关联行。文本显示可用引号或转义标明尾部空格，JSON 应能还原原文。建议改名后要重新检查整份清单。
+Node.js 仅读取标准输入、选择文本或 JSON 序列化、写标准输出并设置退出状态。规则判断留在 MoonBit。报告应包含原始路径、行号、问题原因和可操作的建议。涉及多条记录时应列出关联行。文本显示可用引号或转义标明尾部空格，JSON 应能还原原文。建议改名后要重新检查整份清单。
 
-Node.js will handle stdin, text or JSON output and process status. MoonBit will supply the same findings for both renderers. Include original records, line numbers, related lines, reasons and suggested actions. Recheck the whole list after making a change.
+Node.js handles stdin, text or JSON output and process status. MoonBit supplies the same findings for both renderers. Include original records, line numbers, related lines, reasons and suggested actions. Recheck the whole list after making a change.
 
 | 状态 / Exit | 含义 / Meaning |
 |---|---|
@@ -63,7 +63,13 @@ Each row stands alone. Decode the array and join its strings with newlines befor
 
 Repeat with LF and CRLF, compare text and JSON findings, and expect exit 2 for an unsupported option.
 
-## 5. 平台范围 / Platform scope
+## 5. 关联规则 / Linking policy
+
+没有合法层次结构的记录使用空比较键（`null`）。去掉开头的根标记或盘符后仍检查余下的名称，段号从 1 重新开始。设备名或含非法字符的非空分段仍可参与比较，便于在一次运行中看见复合问题。比较键不能作为修复后的路径使用。
+
+Exact duplicates point to the first occurrence of that spelling. Each new spelling sharing a comparison key points to its first occurrence under that key. The second pass follows the component tree and reports each strict ancestor file, citing its first line. This avoids comparing every pair of paths. Findings from this pass follow the first-pass findings. Root markers and drive prefixes are excluded from component numbering. A rejected structure yields a null key but name checks still run.
+
+## 6. 平台范围 / Platform scope
 
 此规则面向需要在常见 Windows 环境中展开的文件清单。Linux 路径以 `/` 分段，反斜杠可作为普通字符，常见文件系统也可区分大小写。按上述策略报告的冲突未必会在 Linux 上发生。工具仅采用约定的 ASCII 比较规则，不模拟完整的 Unicode 规范化、文件系统别名或每个操作系统的路径解析行为。检查通过无法保证在所有目标机器上成功解压。
 
