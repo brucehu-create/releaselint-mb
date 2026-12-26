@@ -1,0 +1,13 @@
+docs/Guide.md
+
+docs/guide.md
+assets/NUL.txt
+tools
+TOOLS/index.js
+assets/logo.svg
+assets/logo.svg
+release/v1/notes.txt.
+reports/part?.csv
+src//main.mbt
+../outside.txt
+release/v1/notes.txt

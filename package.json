@@ -1,0 +1,6 @@
+{
+  "name": "releaselint-mb",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" }
+}
